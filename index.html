@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <!-- Адаптация под iPhone (Safe Area, запрет случайного зума при нажатии на инпуты) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  
+  <!-- PWA мета-теги для установки на экран «Домой» в Safari -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Мой Фитнес">
+  <meta name="theme-color" content="#09090b">
+  
+  <title>Мой Фитнес — Трекер тренировок</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js для плавных интерактивных графиков -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            ios: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', '"SF Pro Text"', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            ios: {
+              bg: '#000000',
+              card: '#1C1C1E',
+              card2: '#2C2C2E',
+              border: 'rgba(255, 255, 255, 0.08)',
+              lime: '#A3E635',
+              emerald: '#34D399',
+              blue: '#0A84FF',
+              orange: '#FF9F0A',
+              red: '#FF453A',
+              muted: '#8E8E93',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Базовые настройки iOS PWA */
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: #09090b;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Контейнер приложения (центрируется как экран iPhone на ПК) */
+    #app-shell {
+      max-width: 480px;
+      margin: 0 auto;
+      min-height: 100vh;
+      background-color: #000000;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 60px rgba(0,0,0,0.8);
+    }
+
+    /* Отступы для Safe Area на iPhone с Dynamic Island / Home Indicator */
+    .safe-top {
+      padding-top: max(16px, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(14px, env(safe-area-inset-bottom));
+    }
+    .content-pb {
+      padding-bottom: calc(96px + env(safe-area-inset-bottom));
+    }
+
+    /* Эффект матового стекла iOS */
+    .glass-nav {
+      background: rgba(20, 20, 22, 0.82);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .glass-header {
+      background: rgba(0, 0, 0, 0.78);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* Скрытие скроллбара для горизонтальных чипсов */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Анимация вкладок */
+    .tab-panel {
+      display: none;
+      animation: fadeSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes fadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Анимация Bottom Sheet (модальных шторок) */
+    .sheet-backdrop {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .sheet-content {
+      transform: translateY(100%);
+      transition: transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .sheet-backdrop.open .sheet-content {
+      transform: translateY(0);
+    }
+
+    /* Стилизация инпутов под iOS */
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
+      opacity: 0.6;
+    }
+    
+    /* Плавная пульсация активной кнопки */
+    .ios-btn:active {
+      transform: scale(0.96);
+      opacity: 0.85;
+    }
+    .ios-btn {
+      transition: transform 0.15s ease, opacity 0.15s ease, background-color 0.2s ease;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Главная оболочка приложения -->
+  <div id="app-shell">
+    
+    <!-- Верхняя панель (Header) -->
+    <header class="glass-header sticky top-0 z-30 safe-top px-4 pb-3 flex items-center justify-between">
+      <div>
+        <p id="header-subtitle" class="text-[11px] font-semibold uppercase tracking-wider text-ios-muted">Личный дневник</p>
+        <h1 id="header-title" class="text-2xl font-bold tracking-tight text-white">Вес тела</h1>
+      </div>
+      <!-- Кнопка быстрого действия в шапке (меняется в зависимости от вкладки) -->
+      <button id="header-action-btn" onclick="handleHeaderAction()" class="ios-btn w-10 h-10 rounded-full bg-ios-lime/15 text-ios-lime flex items-center justify-center border border-ios-lime/30">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Контейнер для содержимого вкладок -->
+    <main class="flex-1 px-4 pt-4 content-pb">
+      
+      <!-- ===================================== -->
+      <!-- ВКЛАДКА 1: ВЕС ТЕЛА                  -->
+      <!-- ===================================== -->
+      <section id="tab-weight" class="tab-panel active space-y-4">
+        
+        <!-- Карточки статистики -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <!-- Текущий вес -->
+          <div class="bg-ios-card rounded-2xl p-3.5 border border-ios-border flex flex-col justify-between">
+            <span class="text-[11px] font-medium text-ios-muted">Текущий</span>
+            <div class="mt-1.5 flex items-baseline gap-0.5">
+              <span id="stat-current-weight" class="text-2xl font-bold tracking-tight text-white">--</span>
+              <span class="text-xs text-ios-muted">кг</span>
+            </div>
+          </div>
+
+          <!-- Изменение от старта -->
+          <div class="bg-ios-card rounded-2xl p-3.5 border border-ios-border flex flex-col justify-between">
+            <span class="text-[11px] font-medium text-ios-muted">Изменение</span>
+            <div class="mt-1.5 flex items-baseline gap-0.5">
+              <span id="stat-diff-weight" class="text-2xl font-bold tracking-tight text-ios-lime">--</span>
+              <span class="text-xs text-ios-muted">кг</span>
+            </div>
+          </div>
+
+          <!-- Цель (можно нажать для редактирования) -->
+          <button onclick="openGoalSheet()" class="ios-btn text-left bg-ios-card rounded-2xl p-3.5 border border-ios-border flex flex-col justify-between relative overflow-hidden">
+            <div class="flex items-center justify-between w-full">
+              <span class="text-[11px] font-medium text-ios-muted">Цель</span>
+              <svg class="w-3 h-3 text-ios-muted" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487z"/>
+              </svg>
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-0.5">
+              <span id="stat-goal-weight" class="text-2xl font-bold tracking-tight text-ios-blue">--</span>
+              <span class="text-xs text-ios-muted">кг</span>
+            </div>
+          </button>
+        </div>
+
+        <!-- График динамики веса -->
+        <div class="bg-ios-card rounded-[22px] p-4 border border-ios-border">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-white">Динамика веса</h2>
+            <span id="weight-trend-badge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-ios-lime/15 text-ios-lime">
+              Стабильно
+            </span>
+          </div>
+          <div class="relative h-52 w-full">
+            <canvas id="weightChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Кнопка добавления замера -->
+        <button onclick="openWeightSheet()" class="ios-btn w-full py-3.5 rounded-2xl bg-ios-lime text-black font-bold text-[15px] flex items-center justify-center gap-2 shadow-lg shadow-ios-lime/10">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+          </svg>
+          Записать вес
+        </button>
+
+        <!-- История измерений -->
+        <div class="space-y-2.5 pt-1">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="text-sm font-semibold text-white">История замеров</h2>
+            <span id="weight-count-label" class="text-xs text-ios-muted">0 записей</span>
+          </div>
+          <div id="weight-history-list" class="space-y-2">
+            <!-- Генерируется через JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================== -->
+      <!-- ВКЛАДКА 2: ПРОГРЕСС В УПРАЖНЕНИЯХ    -->
+      <!-- ===================================== -->
+      <section id="tab-progress" class="tab-panel space-y-4">
+        
+        <!-- Горизонтальный выбор упражнения -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between px-1">
+            <span class="text-xs font-medium text-ios-muted uppercase tracking-wider">Упражнение</span>
+            <button onclick="openNewExerciseSheet()" class="text-xs font-semibold text-ios-lime flex items-center gap-1 ios-btn">
+              <span>+ Своё</span>
+            </button>
+          </div>
+          <div id="progress-exercise-chips" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+            <!-- Чипсы упражнений генерируются через JS -->
+          </div>
+        </div>
+
+        <!-- Карточка статистики выбранного упражнения -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="bg-ios-card rounded-2xl p-3 border border-ios-border">
+            <span class="text-[10px] font-medium text-ios-muted leading-tight block">Текущий лучший</span>
+            <div class="mt-1 flex items-baseline gap-0.5">
+              <span id="prog-current-weight" class="text-xl font-bold text-white">--</span>
+              <span class="text-[10px] text-ios-muted">кг</span>
+            </div>
+          </div>
+          <div class="bg-ios-card rounded-2xl p-3 border border-ios-border">
+            <span class="text-[10px] font-medium text-ios-muted leading-tight block">Лучший за всё время</span>
+            <div class="mt-1 flex items-baseline gap-0.5">
+              <span id="prog-max-weight" class="text-xl font-bold text-ios-lime">--</span>
+              <span class="text-[10px] text-ios-muted">кг</span>
+            </div>
+          </div>
+          <div class="bg-ios-card rounded-2xl p-3 border border-ios-border">
+            <span class="text-[10px] font-medium text-ios-muted leading-tight block">Расчётный 1ПМ</span>
+            <div class="mt-1 flex items-baseline gap-0.5">
+              <span id="prog-est-1rm" class="text-xl font-bold text-ios-emerald">--</span>
+              <span class="text-[10px] text-ios-muted">кг</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Карточка добавления нового отдельного подхода -->
+        <div class="bg-ios-card rounded-[24px] p-4 border border-ios-border space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-ios-emerald">Тренировка по подходам</span>
+              <h3 id="form-exercise-name" class="text-lg font-bold text-white truncate">Жим лёжа</h3>
+              <p id="form-date-label" class="text-xs font-medium text-ios-lime mt-0.5">Сегодня</p>
+            </div>
+            <!-- Компактный выбор даты -->
+            <div class="shrink-0">
+              <input id="log-date" type="date" onchange="onLogDateChange()" class="bg-ios-card2 text-white rounded-xl px-2.5 py-2 text-xs font-medium border border-ios-border focus:outline-none focus:border-ios-lime">
+            </div>
+          </div>
+
+          <!-- Счётчики нового подхода: Вес и Повторения -->
+          <div class="space-y-2.5">
+            <!-- Рабочий вес -->
+            <div class="bg-ios-card2/70 rounded-2xl px-3.5 py-2.5 border border-ios-border flex items-center justify-between">
+              <div>
+                <p class="text-xs font-semibold text-white">Вес</p>
+                <p class="text-[10px] text-ios-muted">Шаг 2.5 кг</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="adjustLogField('log-weight', -2.5, 0)" class="ios-btn w-10 h-10 rounded-xl bg-ios-card text-white text-xl font-bold flex items-center justify-center border border-ios-border">−</button>
+                <div class="flex items-baseline gap-0.5 min-w-[68px] justify-center">
+                  <input id="log-weight" type="number" step="0.5" min="0" value="80" oninput="updateLogPreview()" class="w-14 bg-transparent text-center text-xl font-bold text-white focus:outline-none">
+                  <span class="text-[11px] text-ios-muted">кг</span>
+                </div>
+                <button type="button" onclick="adjustLogField('log-weight', 2.5, 0)" class="ios-btn w-10 h-10 rounded-xl bg-ios-card text-ios-lime text-xl font-bold flex items-center justify-center border border-ios-border">+</button>
+              </div>
+            </div>
+
+            <!-- Повторения -->
+            <div class="bg-ios-card2/70 rounded-2xl px-3.5 py-2.5 border border-ios-border flex items-center justify-between">
+              <div>
+                <p class="text-xs font-semibold text-white">Повторения</p>
+                <p class="text-[10px] text-ios-muted">Количество раз</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="adjustLogField('log-reps', -1, 1)" class="ios-btn w-10 h-10 rounded-xl bg-ios-card text-white text-xl font-bold flex items-center justify-center border border-ios-border">−</button>
+                <div class="flex items-baseline gap-0.5 min-w-[68px] justify-center">
+                  <input id="log-reps" type="number" step="1" min="1" value="10" oninput="updateLogPreview()" class="w-12 bg-transparent text-center text-xl font-bold text-white focus:outline-none">
+                  <span class="text-[11px] text-ios-muted">раз</span>
+                </div>
+                <button type="button" onclick="adjustLogField('log-reps', 1, 1)" class="ios-btn w-10 h-10 rounded-xl bg-ios-card text-ios-lime text-xl font-bold flex items-center justify-center border border-ios-border">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Предпросмотр нового подхода -->
+          <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-black/40 border border-ios-border">
+            <span id="log-summary-preview" class="text-xs font-semibold text-white/90 truncate">Подход 1: 80 × 10</span>
+            <span id="log-tonnage-preview" class="text-[11px] font-semibold text-ios-emerald shrink-0 ml-2">Объём: 800 кг</span>
+          </div>
+
+          <button id="add-set-btn" onclick="addProgressSet()" class="ios-btn w-full py-3.5 rounded-2xl bg-ios-emerald text-black font-bold text-sm shadow-lg shadow-ios-emerald/10 flex items-center justify-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+            </svg>
+            Добавить подход
+          </button>
+        </div>
+
+        <!-- Подходы за выбранную дату -->
+        <div class="bg-ios-card rounded-[22px] p-4 border border-ios-border space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Подходы за день</h2>
+              <p id="day-sets-subtitle" class="text-[11px] text-ios-muted">0 подходов</p>
+            </div>
+            <div class="text-right">
+              <p id="day-total-volume" class="text-xs font-bold text-ios-emerald">Тоннаж: 0 кг</p>
+              <p id="day-best-set" class="text-[11px] text-ios-muted">Лучший: —</p>
+            </div>
+          </div>
+          <div id="today-sets-list" class="space-y-2">
+            <!-- Нумерованные подходы генерируются через JS -->
+          </div>
+        </div>
+
+        <!-- График прогресса -->
+        <div class="bg-ios-card rounded-[22px] p-4 border border-ios-border">
+          <div class="flex items-center justify-between mb-3">
+            <h2 id="progress-chart-title" class="text-sm font-semibold text-white truncate pr-2">Прогресс</h2>
+            <span class="text-[11px] font-medium text-ios-muted">Макс. вес за день</span>
+          </div>
+          <div class="relative h-48 w-full">
+            <canvas id="progressChart"></canvas>
+          </div>
+        </div>
+
+        <!-- История тренировок (сгруппировано по датам) -->
+        <div class="space-y-2.5 pt-1">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="text-sm font-semibold text-white">История тренировок</h2>
+            <span id="progress-count-label" class="text-xs text-ios-muted">0 дней</span>
+          </div>
+          <div id="progress-history-list" class="space-y-2">
+            <!-- Генерируется через JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================== -->
+      <!-- ВКЛАДКА 3: БИБЛИОТЕКА УПРАЖНЕНИЙ      -->
+      <!-- ===================================== -->
+      <section id="tab-library" class="tab-panel space-y-4">
+        
+        <!-- Поиск -->
+        <div class="relative">
+          <svg class="w-4 h-4 text-ios-muted absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
+          </svg>
+          <input id="library-search" oninput="renderLibrary()" type="text" placeholder="Поиск упражнения..." class="w-full bg-ios-card text-white pl-10 pr-4 py-3 rounded-2xl text-sm border border-ios-border placeholder-ios-muted focus:outline-none focus:border-ios-lime">
+        </div>
+
+        <!-- Фильтр по группам мышц -->
+        <div id="library-filters" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          <!-- Чипсы групп мышц -->
+        </div>
+
+        <!-- Сетка карточек с SVG иллюстрациями -->
+        <div id="library-grid" class="grid grid-cols-2 gap-3">
+          <!-- Карточки генерируются через JS -->
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Нижняя панель навигации (iOS Tab Bar) -->
+    <nav class="glass-nav fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] z-40 safe-bottom pt-2 px-6 flex items-center justify-between">
+      <button onclick="switchTab('weight')" id="nav-weight" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 text-ios-lime ios-btn">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
+        </svg>
+        <span class="text-[10px] font-semibold">Вес</span>
+      </button>
+
+      <button onclick="switchTab('progress')" id="nav-progress" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 text-ios-muted ios-btn">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941"/>
+        </svg>
+        <span class="text-[10px] font-semibold">Прогресс</span>
+      </button>
+
+      <button onclick="switchTab('library')" id="nav-library" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 text-ios-muted ios-btn">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/>
+        </svg>
+        <span class="text-[10px] font-semibold">Упражнения</span>
+      </button>
+    </nav>
+
+    <!-- ===================================== -->
+    <!-- МОДАЛЬНЫЕ ШТОРКИ (iOS Bottom Sheets)  -->
+    <!-- ===================================== -->
+
+    <!-- Шторка 1: Добавить вес -->
+    <div id="sheet-weight" class="sheet-backdrop fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center" onclick="closeSheetOnBackdrop(event, 'sheet-weight')">
+      <div class="sheet-content w-full max-w-[480px] bg-ios-card rounded-t-[28px] p-5 pb-8 border-t border-white/10">
+        <div class="w-10 h-1 bg-white/20 rounded-full mx-auto mb-5"></div>
+        <h3 class="text-lg font-bold text-white mb-4">Новый замер веса</h3>
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs text-ios-muted mb-1.5">Вес тела (кг)</label>
+            <input id="input-weight-val" type="number" step="0.1" placeholder="78.5" class="w-full bg-ios-card2 text-white text-2xl font-bold px-4 py-3.5 rounded-2xl border border-ios-border focus:outline-none focus:border-ios-lime">
+          </div>
+          <div>
+            <label class="block text-xs text-ios-muted mb-1.5">Дата</label>
+            <input id="input-weight-date" type="date" class="w-full bg-ios-card2 text-white text-base font-medium px-4 py-3.5 rounded-2xl border border-ios-border focus:outline-none focus:border-ios-lime">
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button onclick="closeSheet('sheet-weight')" class="ios-btn flex-1 py-3.5 rounded-2xl bg-ios-card2 text-white font-semibold text-sm">Отмена</button>
+            <button onclick="saveWeightEntry()" class="ios-btn flex-1 py-3.5 rounded-2xl bg-ios-lime text-black font-bold text-sm">Сохранить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Шторка 2: Изменить цель веса -->
+    <div id="sheet-goal" class="sheet-backdrop fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center" onclick="closeSheetOnBackdrop(event, 'sheet-goal')">
+      <div class="sheet-content w-full max-w-[480px] bg-ios-card rounded-t-[28px] p-5 pb-8 border-t border-white/10">
+        <div class="w-10 h-1 bg-white/20 rounded-full mx-auto mb-5"></div>
+        <h3 class="text-lg font-bold text-white mb-4">Цель по весу</h3>
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs text-ios-muted mb-1.5">Целевой вес (кг)</label>
+            <input id="input-goal-val" type="number" step="0.5" placeholder="75" class="w-full bg-ios-card2 text-white text-2xl font-bold px-4 py-3.5 rounded-2xl border border-ios-border focus:outline-none focus:border-ios-blue">
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button onclick="closeSheet('sheet-goal')" class="ios-btn flex-1 py-3.5 rounded-2xl bg-ios-card2 text-white font-semibold text-sm">Отмена</button>
+            <button onclick="saveGoalWeight()" class="ios-btn flex-1 py-3.5 rounded-2xl bg-ios-blue text-white font-bold text-sm">Обновить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Шторка 3: Добавить своё упражнение -->
+    <div id="sheet-new-exercise" class="sheet-backdrop fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center" onclick="closeSheetOnBackdrop(event, 'sheet-new-exercise')">
+      <div class="sheet-content w-full max-w-[480px] bg-ios-card rounded-t-[28px] p-5 pb-8 border-t border-white/10">
+        <div class="w-10 h-1 bg-white/20 rounded-full mx-auto mb-5"></div>
+        <h3 class="text-lg font-bold text-white mb-4">Новое упражнение</h3>
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs text-ios-muted mb-1.5">Название</label>
+            <input id="input-ex-name" type="text" placeholder="Например: Жим гантелей" class="w-full bg-ios-card2 text-white text-base font-medium px-4 py-3.5 rounded-2xl border border-ios-border focus:outline-none focus:border-ios-lime">
+          </div>
+          <div>
+            <label class="block text-xs text-ios-muted mb-1.5">Группа мышц</label>
+            <select id="input-ex-group" class="w-full bg-ios-card2 text-white text-base font-medium px-4 py-3.5 rounded-2xl border border-ios-border focus:outline-none focus:border-ios-lime">
+              <option value="Грудь">Грудь</option>
+              <option value="Ноги">Ноги</option>
+              <option value="Спина">Спина</option>
+              <option value="Плечи">Плечи</option>
+              <option value="Руки">Руки</option>
+              <option value="Пресс">Пресс</option>
+            </select>
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button onclick="closeSheet('sheet-new-exercise')" class="ios-btn flex-1 py-3.5 rounded-2xl bg-ios-card2 text-white font-semibold text-sm">Отмена</button>
+            <button onclick="saveNewExercise()" class="ios-btn flex-1 py-3.5 rounded-2xl bg-ios-lime text-black font-bold text-sm">Добавить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Шторка 4: Детали упражнения (с крупной SVG-иллюстрацией) -->
+    <div id="sheet-exercise-detail" class="sheet-backdrop fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center" onclick="closeSheetOnBackdrop(event, 'sheet-exercise-detail')">
+      <div class="sheet-content w-full max-w-[480px] max-h-[88vh] overflow-y-auto bg-ios-card rounded-t-[28px] p-5 pb-8 border-t border-white/10">
+        <div class="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4"></div>
+        
+        <div id="detail-svg-container" class="w-full h-52 bg-ios-card2 rounded-2xl flex items-center justify-center p-4 mb-4 border border-ios-border">
+          <!-- Крупная SVG иллюстрация -->
+        </div>
+
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span id="detail-group-badge" class="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-ios-lime/15 text-ios-lime mb-1.5">Грудь</span>
+            <h3 id="detail-title" class="text-xl font-bold text-white leading-tight">Жим лёжа</h3>
+          </div>
+          <button onclick="closeSheet('sheet-exercise-detail')" class="w-8 h-8 rounded-full bg-ios-card2 text-ios-muted flex items-center justify-center ios-btn">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="mb-4">
+          <p class="text-xs text-ios-muted mb-1">Целевые мышцы</p>
+          <p id="detail-muscles" class="text-sm font-medium text-white/90">--</p>
+        </div>
+
+        <div class="mb-5">
+          <p class="text-xs text-ios-muted mb-2">Техника выполнения</p>
+          <ul id="detail-tips" class="space-y-2 text-sm text-white/85 leading-relaxed">
+            <!-- Шаги техники -->
+          </ul>
+        </div>
+
+        <button id="detail-log-btn" onclick="jumpToExerciseProgress()" class="ios-btn w-full py-3.5 rounded-2xl bg-ios-lime text-black font-bold text-sm flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941"/>
+          </svg>
+          Записать прогресс
+        </button>
+      </div>
+    </div>
+
+    <!-- Уведомление (Toast) вместо alert() -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-ios-card2 text-white text-xs font-semibold shadow-2xl border border-white/15 opacity-0 pointer-events-none transition-all duration-300 flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-ios-lime"></span>
+      <span id="toast-msg">Сохранено</span>
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ДАННЫЕ, ИЛЛЮСТРАЦИИ И СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+    // =========================================================================
+    const STORAGE_KEY = 'ios_fitness_tracker_v2';
+
+    const SVG_ILLUSTRATIONS = {
+      bench: `<svg viewBox="0 0 120 100" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="15" y1="68" x2="105" y2="68" stroke="#8E8E93" stroke-width="4"/>
+        <line x1="25" y1="68" x2="25" y2="85" stroke="#8E8E93" stroke-width="4"/>
+        <line x1="95" y1="68" x2="95" y2="85" stroke="#8E8E93" stroke-width="4"/>
+        <circle cx="38" cy="56" r="8" stroke="#A3E635" fill="#A3E635" fill-opacity="0.2"/>
+        <path d="M46 60 L78 60 L92 75" stroke="#FFFFFF" stroke-width="4"/>
+        <line x1="58" y1="60" x2="58" y2="28" stroke="#FFFFFF" stroke-width="4"/>
+        <line x1="28" y1="28" x2="88" y2="28" stroke="#A3E635" stroke-width="4"/>
+        <rect x="20" y="18" width="8" height="20" rx="2" fill="#A3E635" stroke="none"/>
+        <rect x="92" y="18" width="8" height="20" rx="2" fill="#A3E635" stroke="none"/>
+      </svg>`,
+      squat: `<svg viewBox="0 0 120 100" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="60" cy="22" r="8" stroke="#A3E635" fill="#A3E635" fill-opacity="0.2"/>
+        <line x1="22" y1="34" x2="98" y2="34" stroke="#A3E635" stroke-width="4"/>
+        <rect x="14" y="24" width="8" height="20" rx="2" fill="#A3E635" stroke="none"/>
+        <rect x="98" y="24" width="8" height="20" rx="2" fill="#A3E635" stroke="none"/>
+        <path d="M60 32 L54 58 L38 72 L42 88" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M54 58 L76 72 L74 88" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M44 34 L48 48" stroke="#FFFFFF" stroke-width="3"/>
+        <path d="M76 34 L72 48" stroke="#FFFFFF" stroke-width="3"/>
+      </svg>`,
+      row: `<svg viewBox="0 0 120 100" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="78" cy="36" r="8" stroke="#A3E635" fill="#A3E635" fill-opacity="0.2"/>
+        <path d="M72 42 L44 54 L36 84" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M44 54 L56 84" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M66 44 L64 70" stroke="#FFFFFF" stroke-width="4"/>
+        <line x1="36" y1="70" x2="92" y2="70" stroke="#A3E635" stroke-width="4"/>
+        <rect x="28" y="60" width="8" height="20" rx="2" fill="#A3E635" stroke="none"/>
+        <rect x="92" y="60" width="8" height="20" rx="2" fill="#A3E635" stroke="none"/>
+      </svg>`,
+      ohp: `<svg viewBox="0 0 120 100" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="25" y1="16" x2="95" y2="16" stroke="#A3E635" stroke-width="4"/>
+        <rect x="17" y="8" width="8" height="16" rx="2" fill="#A3E635" stroke="none"/>
+        <rect x="95" y="8" width="8" height="16" rx="2" fill="#A3E635" stroke="none"/>
+        <circle cx="60" cy="34" r="8" stroke="#A3E635" fill="#A3E635" fill-opacity="0.2"/>
+        <path d="M60 44 L60 66 L46 88" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M60 66 L74 88" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M48 48 L42 16" stroke="#FFFFFF" stroke-width="3.5"/>
+        <path d="M72 48 L78 16" stroke="#FFFFFF" stroke-width="3.5"/>
+      </svg>`,
+      bicep: `<svg viewBox="0 0 120 100" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="56" cy="24" r="8" stroke="#A3E635" fill="#A3E635" fill-opacity="0.2"/>
+        <path d="M56 34 L56 62 L44 88" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M56 62 L68 88" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M56 42 L68 58 L82 46" stroke="#FFFFFF" stroke-width="4"/>
+        <line x1="76" y1="40" x2="88" y2="52" stroke="#A3E635" stroke-width="4"/>
+        <circle cx="75" cy="39" r="5" fill="#A3E635" stroke="none"/>
+        <circle cx="89" cy="53" r="5" fill="#A3E635" stroke="none"/>
+      </svg>`,
+      abs: `<svg viewBox="0 0 120 100" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="15" y1="78" x2="105" y2="78" stroke="#8E8E93" stroke-width="3"/>
+        <circle cx="34" cy="48" r="8" stroke="#A3E635" fill="#A3E635" fill-opacity="0.2"/>
+        <path d="M40 54 L62 72 L82 52 L96 74" stroke="#FFFFFF" stroke-width="4"/>
+        <path d="M36 40 L52 44" stroke="#A3E635" stroke-width="3"/>
+      </svg>`
+    };
+
+    const DEFAULT_STATE = {
+      goalWeight: 75.0,
+      selectedExerciseId: 'bench',
+      weightLogs: [
+        { id: 1, date: '2026-12-16', weight: 78.8 },
+        { id: 2, date: '2026-12-20', weight: 78.3 },
+        { id: 3, date: '2026-12-25', weight: 77.9 },
+        { id: 4, date: '2026-12-30', weight: 77.5 }
+      ],
+      exercises: [
+        {
+          id: 'bench',
+          name: 'Жим лёжа',
+          group: 'Грудь',
+          muscles: 'Большая грудная, передняя дельта, трицепс',
+          svgKey: 'bench',
+          tips: [
+            'Сведите лопатки и слегка прогнитесь в грудном отделе.',
+            'Опускайте штангу плавно к середине груди.',
+            'Выжимайте вверх по лёгкой дуге без отрыва таза.'
+          ]
+        },
+        {
+          id: 'squat',
+          name: 'Приседания со штангой',
+          group: 'Ноги',
+          muscles: 'Квадрицепсы, ягодицы, бицепс бедра, кор',
+          svgKey: 'squat',
+          tips: [
+            'Стопы чуть шире плеч, носки слегка развёрнуты.',
+            'Держите спину ровной и напряжённой весь подход.',
+            'Опускайтесь до параллели бёдер с полом или чуть ниже.'
+          ]
+        },
+        {
+          id: 'row',
+          name: 'Тяга в наклоне',
+          group: 'Спина',
+          muscles: 'Широчайшие, ромбовидные, бицепс',
+          svgKey: 'row',
+          tips: [
+            'Наклоните корпус примерно на 45°, спина прямая.',
+            'Тяните штангу к нижней части живота, сводя лопатки.',
+            'Контролируйте опускание, не бросайте вес.'
+          ]
+        },
+        {
+          id: 'ohp',
+          name: 'Армейский жим',
+          group: 'Плечи',
+          muscles: 'Передняя и средняя дельты, трицепс',
+          svgKey: 'ohp',
+          tips: [
+            'Напрягите пресс и ягодицы для стабильности.',
+            'Жмите штангу строго вверх над серединой стопы.',
+            'В верхней точке полностью выпрямляйте руки.'
+          ]
+        },
+        {
+          id: 'bicep',
+          name: 'Подъём на бицепс',
+          group: 'Руки',
+          muscles: 'Бицепс, брахиалис, предплечья',
+          svgKey: 'bicep',
+          tips: [
+            'Прижмите локти к корпусу и не раскачивайтесь.',
+            'Плавно поднимайте вес до полного сокращения.',
+            'Опускайте медленнее, чем поднимаете.'
+          ]
+        },
+        {
+          id: 'abs',
+          name: 'Скручивания',
+          group: 'Пресс',
+          muscles: 'Прямая мышца живота',
+          svgKey: 'abs',
+          tips: [
+            'Не тяните голову руками за шею.',
+            'Выдыхайте на подъёме, задерживаясь на 1 секунду.',
+            'Поясница остаётся прижатой к полу.'
+          ]
+        }
+      ],
+      progressLogs: {
+        bench: [
+          { id: 101, date: '2026-12-23', weight: 75, reps: 10 },
+          { id: 102, date: '2026-12-23', weight: 75, reps: 9 },
+          { id: 103, date: '2026-12-23', weight: 70, reps: 10 },
+          { id: 104, date: '2026-12-30', weight: 80, reps: 8 },
+          { id: 105, date: '2026-12-30', weight: 80, reps: 7 }
+        ],
+        squat: [
+          { id: 201, date: '2026-12-26', weight: 100, reps: 8 },
+          { id: 202, date: '2026-12-26', weight: 100, reps: 8 }
+        ]
+      }
+    };
+
+    function getTodayISO() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+        const parsed = JSON.parse(raw);
+        return {
+          ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+          ...parsed
+        };
+      } catch (e) {
+        return JSON.parse(JSON.stringify(DEFAULT_STATE));
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // Игнорируем ошибки переполнения localStorage
+      }
+    }
+
+    let state = loadState();
+    let currentTab = 'weight';
+    let currentLibraryGroup = 'Все';
+    let selectedLogDate = getTodayISO();
+    let editingSetId = null;
+    let detailExerciseId = null;
+    let weightChartInstance = null;
+    let progressChartInstance = null;
+    let toastTimer = null;
+
+    // =========================================================================
+    // 2. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ (ДАТЫ И TOAST)
+    // =========================================================================
+    function formatShortDate(iso) {
+      if (!iso) return '';
+      const parts = iso.split('-');
+      if (parts.length !== 3) return iso;
+      return `${parts[2]}.${parts[1]}`;
+    }
+
+    function formatHumanDate(iso) {
+      if (!iso) return '';
+      if (iso === getTodayISO()) return 'Сегодня';
+      const [y, m, d] = iso.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      return dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      const msgEl = document.getElementById('toast-msg');
+      if (!el || !msgEl) return;
+      msgEl.textContent = msg;
+      el.classList.remove('opacity-0', 'pointer-events-none');
+      el.classList.add('opacity-100');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0', 'pointer-events-none');
+      }, 2200);
+    }
+
+    // =========================================================================
+    // 3. НАВИГАЦИЯ И МОДАЛЬНЫЕ ШТОРКИ (SHEETS)
+    // =========================================================================
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      const panel = document.getElementById(`tab-${tab}`);
+      if (panel) panel.classList.add('active');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('text-ios-lime');
+        btn.classList.add('text-ios-muted');
+      });
+      const activeBtn = document.getElementById(`nav-${tab}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('text-ios-muted');
+        activeBtn.classList.add('text-ios-lime');
+      }
+
+      const subtitleEl = document.getElementById('header-subtitle');
+      const titleEl = document.getElementById('header-title');
+      const actionBtn = document.getElementById('header-action-btn');
+
+      if (tab === 'weight') {
+        subtitleEl.textContent = 'Личный дневник';
+        titleEl.textContent = 'Вес тела';
+        actionBtn.classList.remove('invisible');
+        renderWeightTab();
+      } else if (tab === 'progress') {
+        subtitleEl.textContent = 'Тренировки';
+        titleEl.textContent = 'Прогресс';
+        actionBtn.classList.remove('invisible');
+        renderProgressTab(true);
+      } else if (tab === 'library') {
+        subtitleEl.textContent = 'Справочник';
+        titleEl.textContent = 'Упражнения';
+        actionBtn.classList.remove('invisible');
+        renderLibrary();
+      }
+    }
+
+    function handleHeaderAction() {
+      if (currentTab === 'weight') openWeightSheet();
+      else if (currentTab === 'progress') openNewExerciseSheet();
+      else if (currentTab === 'library') openNewExerciseSheet();
+    }
+
+    function openSheet(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('open');
+    }
+
+    function closeSheet(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('open');
+    }
+
+    function closeSheetOnBackdrop(e, id) {
+      if (e.target.id === id) closeSheet(id);
+    }
+
+    // =========================================================================
+    // 4. ВКЛАДКА «ВЕС ТЕЛА»
+    // =========================================================================
+    function openWeightSheet() {
+      const sorted = [...state.weightLogs].sort((a, b) => a.date.localeCompare(b.date));
+      const latest = sorted[sorted.length - 1];
+      document.getElementById('input-weight-val').value = latest ? latest.weight : '';
+      document.getElementById('input-weight-date').value = getTodayISO();
+      openSheet('sheet-weight');
+    }
+
+    function saveWeightEntry() {
+      const val = parseFloat(document.getElementById('input-weight-val').value);
+      const date = document.getElementById('input-weight-date').value || getTodayISO();
+      if (isNaN(val) || val <= 0) {
+        showToast('Введите корректный вес');
+        return;
+      }
+      const rounded = Math.round(val * 10) / 10;
+      const existingIdx = state.weightLogs.findIndex(l => l.date === date);
+      if (existingIdx !== -1) {
+        state.weightLogs[existingIdx].weight = rounded;
+      } else {
+        state.weightLogs.push({ id: Date.now(), date, weight: rounded });
+      }
+      saveState();
+      closeSheet('sheet-weight');
+      renderWeightTab();
+      showToast(`Вес сохранён: ${rounded} кг`);
+    }
+
+    function deleteWeightEntry(id) {
+      state.weightLogs = state.weightLogs.filter(l => l.id !== id);
+      saveState();
+      renderWeightTab();
+      showToast('Замер удалён');
+    }
+
+    function openGoalSheet() {
+      document.getElementById('input-goal-val').value = state.goalWeight || 75;
+      openSheet('sheet-goal');
+    }
+
+    function saveGoalWeight() {
+      const val = parseFloat(document.getElementById('input-goal-val').value);
+      if (isNaN(val) || val <= 0) {
+        showToast('Введите корректную цель');
+        return;
+      }
+      state.goalWeight = Math.round(val * 10) / 10;
+      saveState();
+      closeSheet('sheet-goal');
+      renderWeightTab();
+      showToast(`Цель обновлена: ${state.goalWeight} кг`);
+    }
+
+    function renderWeightTab() {
+      const logs = [...state.weightLogs].sort((a, b) => a.date.localeCompare(b.date));
+      const latest = logs[logs.length - 1];
+      const first = logs[0];
+
+      document.getElementById('stat-current-weight').textContent = latest ? latest.weight.toFixed(1) : '--';
+      document.getElementById('stat-goal-weight').textContent = state.goalWeight ? state.goalWeight.toFixed(1) : '--';
+
+      const diffEl = document.getElementById('stat-diff-weight');
+      const trendBadge = document.getElementById('weight-trend-badge');
+      if (latest && first && logs.length > 1) {
+        const diff = Math.round((latest.weight - first.weight) * 10) / 10;
+        diffEl.textContent = (diff > 0 ? '+' : '') + diff.toFixed(1);
+        if (diff < 0) {
+          trendBadge.textContent = 'Снижение';
+          trendBadge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-ios-lime/15 text-ios-lime';
+        } else if (diff > 0) {
+          trendBadge.textContent = 'Рост';
+          trendBadge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-ios-orange/15 text-ios-orange';
+        } else {
+          trendBadge.textContent = 'Стабильно';
+          trendBadge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-ios-blue/15 text-ios-blue';
+        }
+      } else {
+        diffEl.textContent = '0.0';
+        trendBadge.textContent = 'Стабильно';
+      }
+
+      const canvas = document.getElementById('weightChart');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (weightChartInstance) weightChartInstance.destroy();
+
+        const gradient = ctx.createLinearGradient(0, 0, 0, 200);
+        gradient.addColorStop(0, 'rgba(163, 230, 53, 0.35)');
+        gradient.addColorStop(1, 'rgba(163, 230, 53, 0.0)');
+
+        weightChartInstance = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: logs.map(l => formatShortDate(l.date)),
+            datasets: [{
+              data: logs.map(l => l.weight),
+              borderColor: '#A3E635',
+              backgroundColor: gradient,
+              borderWidth: 2.5,
+              pointBackgroundColor: '#000000',
+              pointBorderColor: '#A3E635',
+              pointBorderWidth: 2.5,
+              pointRadius: 4,
+              fill: true,
+              tension: 0.35
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: '#2C2C2E',
+                titleColor: '#8E8E93',
+                bodyColor: '#FFFFFF',
+                padding: 10,
+                cornerRadius: 12,
+                displayColors: false,
+                callbacks: {
+                  label: (c) => `${c.parsed.y.toFixed(1)} кг`
+                }
+              }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#8E8E93', font: { size: 10 } } },
+              y: { grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#8E8E93', font: { size: 10 } } }
+            }
+          }
+        });
+      }
+
+      const listEl = document.getElementById('weight-history-list');
+      document.getElementById('weight-count-label').textContent = `${logs.length} записей`;
+      if (logs.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-ios-muted text-sm py-8 bg-ios-card rounded-2xl border border-ios-border">Замеров пока нет. Нажмите «Записать вес».</div>`;
+        return;
+      }
+
+      listEl.innerHTML = [...logs].reverse().map(l => `
+        <div class="bg-ios-card rounded-2xl px-4 py-3 border border-ios-border flex items-center justify-between">
+          <div>
+            <p class="text-base font-bold text-white">${l.weight.toFixed(1)} кг</p>
+            <p class="text-xs text-ios-muted">${formatHumanDate(l.date)}</p>
+          </div>
+          <button onclick="deleteWeightEntry(${l.id})" class="ios-btn w-8 h-8 rounded-full bg-ios-card2 text-ios-muted hover:text-ios-red flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+            </svg>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 5. ВКЛАДКА «ПРОГРЕСС В УПРАЖНЕНИЯХ» (ИНДИВИДУАЛЬНЫЕ ПОДХОДЫ)
+    // =========================================================================
+    function openNewExerciseSheet() {
+      document.getElementById('input-ex-name').value = '';
+      openSheet('sheet-new-exercise');
+    }
+
+    function saveNewExercise() {
+      const name = document.getElementById('input-ex-name').value.trim();
+      const group = document.getElementById('input-ex-group').value;
+      if (!name) {
+        showToast('Введите название упражнения');
+        return;
+      }
+      const id = 'custom_' + Date.now();
+      const svgMap = { Грудь: 'bench', Ноги: 'squat', Спина: 'row', Плечи: 'ohp', Руки: 'bicep', Пресс: 'abs' };
+      state.exercises.push({
+        id,
+        name,
+        group,
+        muscles: `${group} (пользовательское упражнение)`,
+        svgKey: svgMap[group] || 'bench',
+        tips: ['Следите за техникой и плавным темпом.', 'Постепенно увеличивайте рабочий вес или число повторений.']
+      });
+      state.selectedExerciseId = id;
+      editingSetId = null;
+      saveState();
+      closeSheet('sheet-new-exercise');
+      renderProgressTab();
+      showToast(`Добавлено: ${name}`);
+    }
+
+    function selectProgressExercise(id) {
+      state.selectedExerciseId = id;
+      editingSetId = null;
+      saveState();
+      renderProgressTab(true);
+    }
+
+    function onLogDateChange() {
+      const val = document.getElementById('log-date').value;
+      selectedLogDate = val || getTodayISO();
+      editingSetId = null;
+      renderProgressTab(true);
+    }
+
+    function adjustLogField(inputId, delta, minVal) {
+      const el = document.getElementById(inputId);
+      const current = parseFloat(el.value) || 0;
+      const next = Math.max(minVal, Math.round((current + delta) * 10) / 10);
+      el.value = next;
+      updateLogPreview();
+    }
+
+    function getSetsForDate(exId, date) {
+      const logs = state.progressLogs[exId] || [];
+      return logs.filter(l => l.date === date);
+    }
+
+    function updateLogPreview() {
+      const exId = state.selectedExerciseId;
+      const daySets = getSetsForDate(exId, selectedLogDate);
+      const nextNum = daySets.length + 1;
+      const weight = parseFloat(document.getElementById('log-weight').value) || 0;
+      const reps = Math.max(1, parseInt(document.getElementById('log-reps').value) || 1);
+      const volume = Math.round(weight * reps);
+
+      document.getElementById('log-summary-preview').textContent = `Подход ${nextNum}: ${weight} × ${reps}`;
+      document.getElementById('log-tonnage-preview').textContent = `Объём: ${volume.toLocaleString('ru-RU')} кг`;
+    }
+
+    function prefillNextSetInputs() {
+      const exId = state.selectedExerciseId;
+      const daySets = getSetsForDate(exId, selectedLogDate);
+      const allLogs = state.progressLogs[exId] || [];
+      const fallback = [...allLogs].sort((a, b) => a.date.localeCompare(b.date)).slice(-1)[0];
+      const source = daySets.length > 0 ? daySets[daySets.length - 1] : fallback;
+
+      document.getElementById('log-weight').value = source ? source.weight : 20;
+      document.getElementById('log-reps').value = source ? source.reps : 10;
+      updateLogPreview();
+    }
+
+    function addProgressSet() {
+      const weight = parseFloat(document.getElementById('log-weight').value);
+      const reps = parseInt(document.getElementById('log-reps').value);
+      const date = document.getElementById('log-date').value || getTodayISO();
+
+      if (isNaN(weight) || weight < 0 || isNaN(reps) || reps < 1) {
+        showToast('Укажите корректный вес и повторения');
+        return;
+      }
+
+      const exId = state.selectedExerciseId;
+      if (!state.progressLogs[exId]) state.progressLogs[exId] = [];
+
+      const roundedWeight = Math.round(weight * 10) / 10;
+      state.progressLogs[exId].push({
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        date,
+        weight: roundedWeight,
+        reps
+      });
+
+      selectedLogDate = date;
+      editingSetId = null;
+      saveState();
+      renderProgressTab(false);
+
+      // Оставляем те же вес и повторения для быстрого ввода следующего подхода
+      document.getElementById('log-weight').value = roundedWeight;
+      document.getElementById('log-reps').value = reps;
+      updateLogPreview();
+
+      const count = getSetsForDate(exId, date).length;
+      showToast(`Подход ${count} добавлен: ${roundedWeight} × ${reps}`);
+    }
+
+    function startEditSet(setId) {
+      editingSetId = setId;
+      renderTodaySetsList();
+    }
+
+    function cancelEditSet() {
+      editingSetId = null;
+      renderTodaySetsList();
+    }
+
+    function adjustEditInput(inputId, delta, minVal) {
+      const el = document.getElementById(inputId);
+      if (!el) return;
+      const val = parseFloat(el.value) || 0;
+      el.value = Math.max(minVal, Math.round((val + delta) * 10) / 10);
+    }
+
+    function saveEditedSet(exId, setId) {
+      const wEl = document.getElementById(`edit-w-${setId}`);
+      const rEl = document.getElementById(`edit-r-${setId}`);
+      const weight = parseFloat(wEl.value);
+      const reps = parseInt(rEl.value);
+      if (isNaN(weight) || weight < 0 || isNaN(reps) || reps < 1) {
+        showToast('Некорректные значения');
+        return;
+      }
+      const logs = state.progressLogs[exId] || [];
+      const idx = logs.findIndex(l => l.id === setId);
+      if (idx !== -1) {
+        logs[idx].weight = Math.round(weight * 10) / 10;
+        logs[idx].reps = reps;
+      }
+      editingSetId = null;
+      saveState();
+      renderProgressTab(false);
+      showToast(`Подход обновлён: ${weight} × ${reps}`);
+    }
+
+    function deleteProgressSet(exId, setId) {
+      if (!state.progressLogs[exId]) return;
+      state.progressLogs[exId] = state.progressLogs[exId].filter(l => l.id !== setId);
+      if (editingSetId === setId) editingSetId = null;
+      saveState();
+      renderProgressTab(false);
+      showToast('Подход удалён');
+    }
+
+    function groupLogsByDate(logs) {
+      const map = new Map();
+      logs.forEach(l => {
+        if (!map.has(l.date)) map.set(l.date, []);
+        map.get(l.date).push(l);
+      });
+      return Array.from(map.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, sets]) => {
+          const totalVolume = Math.round(sets.reduce((sum, s) => sum + s.weight * s.reps, 0));
+          const maxWeight = Math.max(...sets.map(s => s.weight));
+          const bestSet = sets.reduce((best, s) => {
+            if (!best) return s;
+            if (s.weight > best.weight) return s;
+            if (s.weight === best.weight && s.reps > best.reps) return s;
+            return best;
+          }, null);
+          return { date, sets, totalVolume, maxWeight, bestSet };
+        });
+    }
+
+    function renderTodaySetsList() {
+      const exId = state.selectedExerciseId;
+      const daySets = getSetsForDate(exId, selectedLogDate);
+      const totalVolume = Math.round(daySets.reduce((sum, s) => sum + s.weight * s.reps, 0));
+      const bestSet = daySets.reduce((best, s) => {
+        if (!best) return s;
+        if (s.weight > best.weight) return s;
+        if (s.weight === best.weight && s.reps > best.reps) return s;
+        return best;
+      }, null);
+
+      document.getElementById('day-sets-subtitle').textContent = `${daySets.length} ${daySets.length === 1 ? 'подход' : (daySets.length >= 2 && daySets.length <= 4 ? 'подхода' : 'подходов')}`;
+      document.getElementById('day-total-volume').textContent = `Тоннаж: ${totalVolume.toLocaleString('ru-RU')} кг`;
+      document.getElementById('day-best-set').textContent = bestSet ? `Лучший: ${bestSet.weight}×${bestSet.reps}` : 'Лучший: —';
+
+      const listEl = document.getElementById('today-sets-list');
+      if (daySets.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-ios-muted text-xs py-5 bg-ios-card2/40 rounded-2xl border border-dashed border-ios-border">За эту дату ещё нет подходов. Нажмите «Добавить подход».</div>`;
+        return;
+      }
+
+      listEl.innerHTML = daySets.map((s, idx) => {
+        const vol = Math.round(s.weight * s.reps);
+        if (editingSetId === s.id) {
+          return `
+            <div class="bg-ios-card2 rounded-2xl p-3 border border-ios-lime/60 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-ios-lime">Редактирование: Подход ${idx + 1}</span>
+                <button onclick="cancelEditSet()" class="text-[11px] text-ios-muted ios-btn">Отмена</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="bg-ios-card rounded-xl px-2 py-1.5 flex items-center justify-between border border-ios-border">
+                  <button onclick="adjustEditInput('edit-w-${s.id}', -2.5, 0)" class="w-7 h-7 rounded-lg bg-ios-card2 text-white font-bold">−</button>
+                  <input id="edit-w-${s.id}" type="number" step="0.5" value="${s.weight}" class="w-12 bg-transparent text-center text-sm font-bold text-white focus:outline-none">
+                  <button onclick="adjustEditInput('edit-w-${s.id}', 2.5, 0)" class="w-7 h-7 rounded-lg bg-ios-card2 text-ios-lime font-bold">+</button>
+                </div>
+                <div class="bg-ios-card rounded-xl px-2 py-1.5 flex items-center justify-between border border-ios-border">
+                  <button onclick="adjustEditInput('edit-r-${s.id}', -1, 1)" class="w-7 h-7 rounded-lg bg-ios-card2 text-white font-bold">−</button>
+                  <input id="edit-r-${s.id}" type="number" step="1" value="${s.reps}" class="w-10 bg-transparent text-center text-sm font-bold text-white focus:outline-none">
+                  <button onclick="adjustEditInput('edit-r-${s.id}', 1, 1)" class="w-7 h-7 rounded-lg bg-ios-card2 text-ios-lime font-bold">+</button>
+                </div>
+              </div>
+              <button onclick="saveEditedSet('${exId}', ${s.id})" class="ios-btn w-full py-2 rounded-xl bg-ios-lime text-black text-xs font-bold">Сохранить</button>
+            </div>`;
+        }
+
+        return `
+          <div class="bg-ios-card2/60 rounded-2xl px-3.5 py-2.5 border border-ios-border flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="shrink-0 w-7 h-7 rounded-full bg-ios-emerald/15 text-ios-emerald text-xs font-bold flex items-center justify-center">${idx + 1}</span>
+              <div class="min-w-0">
+                <p class="text-sm font-bold text-white">Подход ${idx + 1} <span class="text-ios-muted font-normal mx-1">·</span> ${s.weight} × ${s.reps}</p>
+                <p class="text-[11px] text-ios-muted">Объём: ${vol.toLocaleString('ru-RU')} кг</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="startEditSet(${s.id})" class="ios-btn w-8 h-8 rounded-full bg-ios-card text-ios-muted hover:text-white flex items-center justify-center border border-ios-border" title="Изменить">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487z"/>
+                </svg>
+              </button>
+              <button onclick="deleteProgressSet('${exId}', ${s.id})" class="ios-btn w-8 h-8 rounded-full bg-ios-card text-ios-muted hover:text-ios-red flex items-center justify-center border border-ios-border" title="Удалить">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderProgressTab(shouldPrefill = true) {
+      if (!selectedLogDate) selectedLogDate = getTodayISO();
+      document.getElementById('log-date').value = selectedLogDate;
+      document.getElementById('form-date-label').textContent = formatHumanDate(selectedLogDate);
+
+      // Рендер чипсов упражнений
+      const chipsEl = document.getElementById('progress-exercise-chips');
+      chipsEl.innerHTML = state.exercises.map(ex => {
+        const active = ex.id === state.selectedExerciseId;
+        return `
+          <button onclick="selectProgressExercise('${ex.id}')" class="ios-btn shrink-0 px-3.5 py-2 rounded-full text-xs font-semibold border transition-colors ${
+            active
+              ? 'bg-ios-lime text-black border-ios-lime'
+              : 'bg-ios-card text-white/80 border-ios-border'
+          }">
+            ${ex.name}
+          </button>`;
+      }).join('');
+
+      const ex = state.exercises.find(e => e.id === state.selectedExerciseId) || state.exercises[0];
+      document.getElementById('form-exercise-name').textContent = ex.name;
+      document.getElementById('progress-chart-title').textContent = ex.name;
+
+      if (shouldPrefill) {
+        prefillNextSetInputs();
+      } else {
+        updateLogPreview();
+      }
+
+      // Подходы за выбранную дату
+      renderTodaySetsList();
+
+      const allLogs = state.progressLogs[ex.id] || [];
+      const grouped = groupLogsByDate(allLogs);
+      const latestDay = grouped[grouped.length - 1];
+
+      // Расчёт статистики (текущий лучший, лучший за всё время, расчётный 1ПМ)
+      let maxW = 0;
+      let max1RM = 0;
+      allLogs.forEach(l => {
+        if (l.weight > maxW) maxW = l.weight;
+        const est = l.reps === 1 ? l.weight : l.weight * (1 + l.reps / 30);
+        if (est > max1RM) max1RM = est;
+      });
+      document.getElementById('prog-current-weight').textContent = latestDay ? latestDay.maxWeight : '--';
+      document.getElementById('prog-max-weight').textContent = maxW > 0 ? maxW : '--';
+      document.getElementById('prog-est-1rm').textContent = max1RM > 0 ? Math.round(max1RM) : '--';
+
+      // График прогресса по дням (максимальный вес за тренировку)
+      const ctx = document.getElementById('progressChart').getContext('2d');
+      if (progressChartInstance) progressChartInstance.destroy();
+
+      const gradient = ctx.createLinearGradient(0, 0, 0, 200);
+      gradient.addColorStop(0, 'rgba(52, 211, 153, 0.35)');
+      gradient.addColorStop(1, 'rgba(52, 211, 153, 0.0)');
+
+      progressChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: grouped.map(g => formatShortDate(g.date)),
+          datasets: [{
+            data: grouped.map(g => g.maxWeight),
+            borderColor: '#34D399',
+            backgroundColor: gradient,
+            borderWidth: 2.5,
+            pointBackgroundColor: '#000000',
+            pointBorderColor: '#34D399',
+            pointBorderWidth: 2.5,
+            pointRadius: 4,
+            fill: true,
+            tension: 0.3
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#2C2C2E',
+              titleColor: '#8E8E93',
+              bodyColor: '#FFFFFF',
+              padding: 10,
+              cornerRadius: 12,
+              displayColors: false,
+              callbacks: {
+                label: (c) => {
+                  const g = grouped[c.dataIndex];
+                  const setsStr = g.sets.map(s => `${s.weight}×${s.reps}`).join(', ');
+                  return `${g.maxWeight} кг (${setsStr})`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: '#8E8E93', font: { size: 10 } } },
+            y: { grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#8E8E93', font: { size: 10 } } }
+          }
+        }
+      });
+
+      // История тренировок (сгруппирована по датам)
+      const listEl = document.getElementById('progress-history-list');
+      document.getElementById('progress-count-label').textContent = `${grouped.length} ${grouped.length === 1 ? 'день' : (grouped.length >= 2 && grouped.length <= 4 ? 'дня' : 'дней')}`;
+
+      if (grouped.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-ios-muted text-sm py-8 bg-ios-card rounded-2xl border border-ios-border">Нет записей для «${ex.name}». Добавьте первый подход выше.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = [...grouped].reverse().map(g => {
+        const setsSummary = g.sets.map(s => `${s.weight}×${s.reps}`).join(', ');
+        return `
+          <div class="bg-ios-card rounded-2xl px-4 py-3 border border-ios-border space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-sm font-bold text-white">${formatHumanDate(g.date)}</p>
+              <span class="text-[11px] font-semibold text-ios-emerald">${g.sets.length} подх. · ${g.totalVolume.toLocaleString('ru-RU')} кг</span>
+            </div>
+            <p class="text-xs text-white/80 leading-relaxed">${setsSummary}</p>
+          </div>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 6. ВКЛАДКА «УПРАЖНЕНИЯ» (С ИЛЛЮСТРАЦИЯМИ)
+    // =========================================================================
+    function renderLibrary() {
+      const groups = ['Все', 'Грудь', 'Ноги', 'Спина', 'Плечи', 'Руки', 'Пресс'];
+      const filtersEl = document.getElementById('library-filters');
+      filtersEl.innerHTML = groups.map(g => {
+        const active = g === currentLibraryGroup;
+        return `
+          <button onclick="currentLibraryGroup='${g}'; renderLibrary();" class="ios-btn shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+            active
+              ? 'bg-white text-black border-white'
+              : 'bg-ios-card text-white/80 border-ios-border'
+          }">${g}</button>`;
+      }).join('');
+
+      const query = document.getElementById('library-search').value.trim().toLowerCase();
+      const filtered = state.exercises.filter(ex => {
+        const matchGroup = currentLibraryGroup === 'Все' || ex.group === currentLibraryGroup;
+        const matchQuery = ex.name.toLowerCase().includes(query) || ex.group.toLowerCase().includes(query);
+        return matchGroup && matchQuery;
+      });
+
+      const gridEl = document.getElementById('library-grid');
+      if (filtered.length === 0) {
+        gridEl.innerHTML = `<div class="col-span-2 text-center text-ios-muted text-sm py-10">Упражнения не найдены</div>`;
+        return;
+      }
+
+      gridEl.innerHTML = filtered.map(ex => `
+        <button onclick="openExerciseDetail('${ex.id}')" class="ios-btn text-left bg-ios-card rounded-[20px] p-3 border border-ios-border flex flex-col justify-between">
+          <div class="w-full h-28 bg-ios-card2 rounded-xl flex items-center justify-center p-2 mb-2.5 overflow-hidden">
+            ${SVG_ILLUSTRATIONS[ex.svgKey] || SVG_ILLUSTRATIONS.bench}
+          </div>
+          <div>
+            <span class="text-[10px] font-semibold text-ios-lime uppercase tracking-wider">${ex.group}</span>
+            <h3 class="text-sm font-bold text-white leading-snug mt-0.5 line-clamp-2">${ex.name}</h3>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function openExerciseDetail(id) {
+      const ex = state.exercises.find(e => e.id === id);
+      if (!ex) return;
+      detailExerciseId = id;
+
+      document.getElementById('detail-svg-container').innerHTML = SVG_ILLUSTRATIONS[ex.svgKey] || SVG_ILLUSTRATIONS.bench;
+      document.getElementById('detail-group-badge').textContent = ex.group;
+      document.getElementById('detail-title').textContent = ex.name;
+      document.getElementById('detail-muscles').textContent = ex.muscles;
+      document.getElementById('detail-tips').innerHTML = ex.tips.map((t, i) => `
+        <li class="flex gap-2.5 items-start">
+          <span class="shrink-0 w-5 h-5 rounded-full bg-ios-lime/15 text-ios-lime text-[11px] font-bold flex items-center justify-center mt-0.5">${i + 1}</span>
+          <span>${t}</span>
+        </li>
+      `).join('');
+
+      openSheet('sheet-exercise-detail');
+    }
+
+    function jumpToExerciseProgress() {
+      if (!detailExerciseId) return;
+      state.selectedExerciseId = detailExerciseId;
+      selectedLogDate = getTodayISO();
+      saveState();
+      closeSheet('sheet-exercise-detail');
+      switchTab('progress');
+    }
+
+    // =========================================================================
+    // ИНИЦИАЛИЗАЦИЯ ПРИ ЗАГРУЗКЕ
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      renderWeightTab();
+    });
+  </script>
+</body>
+</html>
